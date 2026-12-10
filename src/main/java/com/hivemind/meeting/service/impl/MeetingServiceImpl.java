@@ -109,6 +109,14 @@ public class MeetingServiceImpl implements IMeetingService
             throw new RuntimeException("Meeting is not active");
         }
 
+        // Prevent blocked participants from rejoining
+        String blockedKey = "meeting:blocked:" + meetingId;
+        Boolean isBlocked = redisTemplate.opsForSet().isMember(blockedKey, userId.toString());
+        if (Boolean.TRUE.equals(isBlocked))
+        {
+            throw new RuntimeException("User is blocked from this meeting");
+        }
+
         String key = PARTICIPANTS_KEY_PREFIX + meetingId;
         redisTemplate.opsForSet().add(key, userId.toString());
         log.info("User {} joined meeting {}", userId, meetingId);

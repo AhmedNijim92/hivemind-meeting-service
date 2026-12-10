@@ -1,6 +1,7 @@
 package com.hivemind.meeting.controller;
 
 import com.hivemind.common.dto.ApiResponse;
+import com.hivemind.meeting.repository.MeetingRepository;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -26,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 public class MeetingAdminController
 {
     private final RedisTemplate<String, String> redisTemplate;
+    private final MeetingRepository meetingRepository;
 
     private static final String RAISED_HANDS_KEY = "meeting:hands:";
     private static final String SPEAKERS_KEY = "meeting:speakers:";
@@ -77,8 +79,10 @@ public class MeetingAdminController
     @PostMapping("/{meetingId}/speakers/{targetUserId}")
     public ResponseEntity<ApiResponse> approveSpeaker(
             @PathVariable String meetingId,
-            @PathVariable String targetUserId)
+            @PathVariable String targetUserId,
+            @RequestHeader("X-User-Id") UUID requesterId)
     {
+        requireHost(meetingId, requesterId);
         String key = SPEAKERS_KEY + meetingId;
         redisTemplate.opsForSet().add(key, targetUserId);
         redisTemplate.expire(key, TTL_HOURS, TimeUnit.HOURS);
@@ -92,8 +96,10 @@ public class MeetingAdminController
     @DeleteMapping("/{meetingId}/speakers/{targetUserId}")
     public ResponseEntity<ApiResponse> removeSpeaker(
             @PathVariable String meetingId,
-            @PathVariable String targetUserId)
+            @PathVariable String targetUserId,
+            @RequestHeader("X-User-Id") UUID requesterId)
     {
+        requireHost(meetingId, requesterId);
         String key = SPEAKERS_KEY + meetingId;
         redisTemplate.opsForSet().remove(key, targetUserId);
         log.info("User {} removed from speakers in meeting {}", targetUserId, meetingId);
@@ -126,8 +132,10 @@ public class MeetingAdminController
     @PostMapping("/{meetingId}/mute/{targetUserId}")
     public ResponseEntity<ApiResponse> muteParticipant(
             @PathVariable String meetingId,
-            @PathVariable String targetUserId)
+            @PathVariable String targetUserId,
+            @RequestHeader("X-User-Id") UUID requesterId)
     {
+        requireHost(meetingId, requesterId);
         String key = MUTED_KEY + meetingId;
         redisTemplate.opsForSet().add(key, targetUserId);
         redisTemplate.expire(key, TTL_HOURS, TimeUnit.HOURS);
@@ -139,8 +147,10 @@ public class MeetingAdminController
     @DeleteMapping("/{meetingId}/mute/{targetUserId}")
     public ResponseEntity<ApiResponse> unmuteParticipant(
             @PathVariable String meetingId,
-            @PathVariable String targetUserId)
+            @PathVariable String targetUserId,
+            @RequestHeader("X-User-Id") UUID requesterId)
     {
+        requireHost(meetingId, requesterId);
         String key = MUTED_KEY + meetingId;
         redisTemplate.opsForSet().remove(key, targetUserId);
         return ResponseEntity.ok(new ApiResponse("Participant unmuted"));
@@ -152,8 +162,10 @@ public class MeetingAdminController
     @PostMapping("/{meetingId}/kick/{targetUserId}")
     public ResponseEntity<ApiResponse> kickParticipant(
             @PathVariable String meetingId,
-            @PathVariable String targetUserId)
+            @PathVariable String targetUserId,
+            @RequestHeader("X-User-Id") UUID requesterId)
     {
+        requireHost(meetingId, requesterId);
         // Remove from speakers, raised hands
         redisTemplate.opsForSet().remove(SPEAKERS_KEY + meetingId, targetUserId);
         redisTemplate.opsForHash().delete(RAISED_HANDS_KEY + meetingId, targetUserId);
@@ -169,8 +181,10 @@ public class MeetingAdminController
     @PostMapping("/{meetingId}/block/{targetUserId}")
     public ResponseEntity<ApiResponse> blockParticipant(
             @PathVariable String meetingId,
-            @PathVariable String targetUserId)
+            @PathVariable String targetUserId,
+            @RequestHeader("X-User-Id") UUID requesterId)
     {
+        requireHost(meetingId, requesterId);
         // Add to blocked list
         String key = BLOCKED_KEY + meetingId;
         redisTemplate.opsForSet().add(key, targetUserId);
@@ -214,6 +228,18 @@ public class MeetingAdminController
                 .muted(muted != null ? muted : Set.of())
                 .blocked(blocked != null ? blocked : Set.of())
                 .build());
+    }
+
+    private void requireHost(String meetingId, UUID requesterId)
+    {
+        meetingRepository.findByMeetingId(UUID.fromString(meetingId)).ifPresent(meeting -> {
+            if (!meeting.getHostId().equals(requesterId))
+            {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN,
+                        "Only the meeting host can perform this action");
+            }
+        });
     }
 
     @Data

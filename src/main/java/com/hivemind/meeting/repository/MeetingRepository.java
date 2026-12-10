@@ -17,4 +17,7 @@ public interface MeetingRepository extends CassandraRepository<Meeting, Object>
 
     @Query("SELECT * FROM meetings WHERE group_id = ?0 AND meeting_id = ?1")
     Optional<Meeting> findByGroupIdAndMeetingId(UUID groupId, UUID meetingId);
+
+    @Query("SELECT * FROM meetings WHERE meeting_id = ?0 ALLOW FILTERING")
+    Optional<Meeting> findByMeetingId(UUID meetingId);
 }
